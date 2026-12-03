@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import type { UnitTypeId } from '../../data/units';
 import { stripKey } from '../stickman/sprite';
+import { FRAMES_PER_STRIP } from '../stickman/strip-layout';
 
 /** The unit types that have sprite assets (all 6 trainable types). */
 const SPRITE_TYPES: readonly UnitTypeId[] = [
@@ -11,9 +12,6 @@ const SPRITE_TYPES: readonly UnitTypeId[] = [
 const ATTACK_TYPES: readonly UnitTypeId[] = [
   'swordsman', 'archer', 'spearman', 'giant', 'mage',
 ];
-
-/** Frames per strip — MUST match the pipeline's FRAMES_PER_STRIP contract. */
-const STRIP_FRAMES = 6;
 
 /**
  * Entry scene. M1 has nothing else to preload (all other art is procedural),
@@ -46,10 +44,10 @@ export class BootScene extends Phaser.Scene {
     // width is strip.width / FRAMES, so split the loaded image into frames
     // here — texture.add is the same cut the spritesheet parser would do.
     for (const typeId of SPRITE_TYPES) {
-      this.registerStrip(stripKey(typeId, 'walk'), STRIP_FRAMES);
+      this.registerStrip(stripKey(typeId, 'walk'), FRAMES_PER_STRIP);
     }
     for (const typeId of ATTACK_TYPES) {
-      this.registerStrip(stripKey(typeId, 'attack'), STRIP_FRAMES);
+      this.registerStrip(stripKey(typeId, 'attack'), FRAMES_PER_STRIP);
     }
     this.scene.start('Menu');
   }

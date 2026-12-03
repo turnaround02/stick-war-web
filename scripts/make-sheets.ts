@@ -30,6 +30,7 @@ import sharp from 'sharp';
 import { mkdirSync, existsSync, readdirSync } from 'node:fs';
 import { join, dirname, basename } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { assembleStrip, FRAMES_PER_STRIP } from '../src/render/stickman/strip-layout';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(__dirname, '..');
@@ -245,17 +246,17 @@ interface SheetJob {
  * 5 combat types. Uniform targetH per type — same as the single-frame ids.
  */
 const JOBS: readonly SheetJob[] = [
-  { stem: 'miner-walk',     source: 'miner-walk.png',        targetH: 48, expectedFrames: 6 },
-  { stem: 'swordsman-walk', source: 'swordsman-walk.png',    targetH: 48, expectedFrames: 6 },
-  { stem: 'swordsman-attack', source: 'swordsman-attack.png', targetH: 48, expectedFrames: 6 },
-  { stem: 'archer-walk',    source: 'archer-walk.png',       targetH: 48, expectedFrames: 6 },
-  { stem: 'archer-attack',  source: 'archer-attack.png',     targetH: 48, expectedFrames: 6 },
-  { stem: 'spearman-walk',  source: 'spearman-walk.png',     targetH: 48, expectedFrames: 6 },
-  { stem: 'spearman-attack', source: 'spearman-attack.png',  targetH: 48, expectedFrames: 6 },
-  { stem: 'giant-walk',     source: 'giant-walk.png',        targetH: 72, expectedFrames: 6 },
-  { stem: 'giant-attack',   source: 'giant-attack.png',      targetH: 72, expectedFrames: 6 },
-  { stem: 'mage-walk',      source: 'mage-walk.png',         targetH: 48, expectedFrames: 6 },
-  { stem: 'mage-attack',    source: 'mage-attack.png',       targetH: 48, expectedFrames: 6 },
+  { stem: 'miner-walk',     source: 'miner-walk.png',        targetH: 48, expectedFrames: FRAMES_PER_STRIP },
+  { stem: 'swordsman-walk', source: 'swordsman-walk.png',    targetH: 48, expectedFrames: FRAMES_PER_STRIP },
+  { stem: 'swordsman-attack', source: 'swordsman-attack.png', targetH: 48, expectedFrames: FRAMES_PER_STRIP },
+  { stem: 'archer-walk',    source: 'archer-walk.png',       targetH: 48, expectedFrames: FRAMES_PER_STRIP },
+  { stem: 'archer-attack',  source: 'archer-attack.png',     targetH: 48, expectedFrames: FRAMES_PER_STRIP },
+  { stem: 'spearman-walk',  source: 'spearman-walk.png',     targetH: 48, expectedFrames: FRAMES_PER_STRIP },
+  { stem: 'spearman-attack', source: 'spearman-attack.png',  targetH: 48, expectedFrames: FRAMES_PER_STRIP },
+  { stem: 'giant-walk',     source: 'giant-walk.png',        targetH: 72, expectedFrames: FRAMES_PER_STRIP },
+  { stem: 'giant-attack',   source: 'giant-attack.png',      targetH: 72, expectedFrames: FRAMES_PER_STRIP },
+  { stem: 'mage-walk',      source: 'mage-walk.png',         targetH: 48, expectedFrames: FRAMES_PER_STRIP },
+  { stem: 'mage-attack',    source: 'mage-attack.png',       targetH: 48, expectedFrames: FRAMES_PER_STRIP },
 ];
 
 async function processJob(job: SheetJob): Promise<void> {
@@ -312,7 +313,10 @@ async function processJob(job: SheetJob): Promise<void> {
   const scale = job.targetH / commonH;
   const frameW = Math.max(1, Math.round(commonW * scale));
   const stripW = frameW * frames.length;
-  const composite = Buffer.concat(strips);
+  // M15b: the frames go SIDE BY SIDE. `Buffer.concat` would stack them
+  // vertically while the raw buffer below declares a horizontal strip — the
+  // row stride would be N× too wide and the shipped art a scrambled grid.
+  const composite = Buffer.from(assembleStrip(strips, commonW, commonH));
 
   const out = await sharp(composite, { raw: { width: commonW * frames.length, height: commonH, channels: 4 } })
     .resize(stripW, job.targetH, { fit: 'fill', kernel: 'nearest' })

@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { hitSparks, deathShatter, type ParticleSpec } from './particles';
+import { hitSparks, deathShatter, SHARD_GRAVITY, type ParticleSpec } from './particles';
 
 /**
  * The particle layer: spawns short-lived Phaser rectangles from the pure
@@ -64,7 +64,7 @@ export function createParticleLayer(scene: Phaser.Scene): ParticleLayer {
         }
         // Integrate motion; gravity pulls shards down (sparks have a small
         // upward vy that gravity turns over — the same constant serves both).
-        p.vy += 0.0016 * deltaMs;
+        p.vy += SHARD_GRAVITY * deltaMs;
         p.obj.x += p.vx * deltaMs;
         p.obj.y += p.vy * deltaMs;
         // Fade out over the last half of the lifetime.

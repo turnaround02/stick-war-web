@@ -64,6 +64,10 @@ export default tseslint.config(
       'node_modules/**',
       'coverage/**',
       '.worktrees/**',
+      // M15b: probe/scratch dirs are gitignored but ESLint does NOT read
+      // .gitignore, so a throwaway probe in .tmp/ used to fail `npm run lint`.
+      '.tmp/**',
+      '.tmp-shot/**',
     ],
   },
   js.configs.recommended,

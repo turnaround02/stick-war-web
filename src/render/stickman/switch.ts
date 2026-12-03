@@ -25,3 +25,19 @@ import type { RendererPref } from '../../save/storage';
 export function shouldUseSprite(pref: RendererPref): boolean {
   return pref === 'sprite';
 }
+
+/**
+ * M15b: which representation a unit ends up with, once asset availability is
+ * known. The "missing asset falls back" rule was DOCUMENTED (M14: "the game
+ * must never show a blank unit") but not IMPLEMENTED: the sprite branch
+ * destroyed the skeleton BEFORE creating the sprite, and a missing walk strip
+ * returned null, so the unit had no representation at all.
+ *
+ * Making the outcome a pure function is what lets the rule be asserted: the
+ * renderer's if-branches are untestable in node, this table is not.
+ */
+export type Representation = 'sprite' | 'skeleton';
+
+export function resolveRepresentation(pref: RendererPref, spriteAvailable: boolean): Representation {
+  return pref === 'sprite' && spriteAvailable ? 'sprite' : 'skeleton';
+}

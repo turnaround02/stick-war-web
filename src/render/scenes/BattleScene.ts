@@ -8,7 +8,7 @@ import { PanTracker, PinchTracker } from '../../input/gestures';
 import { t } from '../../i18n';
 import { advanceFurthestLevel, browserStorage, loadSave, recordBestWave, saveGame, type SaveData } from '../../save/storage';
 import { createWorld } from '../../sim/createWorld';
-import type { MatchConfig, Side, Stance, Unit, UnitState, World } from '../../sim/types';
+import type { MatchConfig, Side, Stance, Unit, World } from '../../sim/types';
 import { clampScrollX, clampZoom, EDGE_SCROLL_MARGIN } from '../camera';
 import { createHud, type Hud } from '../hud';
 import { stunRingFor, STUN_RING_COLOR, STUN_RING } from '../hud/stun-ring';
@@ -34,12 +34,12 @@ import {
 } from '../confirm/layout';
 import { Selection, selectedIdsOf } from '../selection';
 import { FixedTimestep, advanceWorld, type GameSpeed } from '../timestep';
-import { spawnGhost } from '../ghost';
+import { spawnGhost, GHOST_LIFETIME_MS, GHOST_SINK_PX } from '../ghost';
 import { createProjectileLayer, type ProjectileLayer } from '../projectile';
 import { createStickman, stickmanHipHeight, type Stickman } from '../stickman/skeleton';
-import { createSpriteStickman, type SpriteStickman } from '../stickman/sprite';
-import { shouldUseSprite } from '../stickman/switch';
-import { attackPhase } from '../stickman/poses';
+import { createSpriteStickman, stripKey, type SpriteStickman } from '../stickman/sprite';
+import { resolveRepresentation } from '../stickman/switch';
+import { statePhase } from '../stickman/state-phase';
 import {
   createAudioManager,
   shouldCreateContext,
@@ -49,13 +49,6 @@ import { diffSfx, snapshotWorld, type SfxSnapshot } from '../sound/detect';
 
 /** Ground sits this fraction down the viewport, leaving the lower third empty (spec §7.2). */
 const GROUND_FRACTION = 2 / 3;
-
-/** Loop length per state, in ticks, for the states that cycle. */
-const STATE_CYCLE_TICKS: Partial<Record<UnitState, number>> = {
-  idle: 60,
-  move: 24,
-  gather: 30,
-};
 
 /**
  * Owns the Phaser side of the game: camera, drawing, and the fixed-timestep
@@ -851,7 +844,13 @@ export class BattleScene extends Phaser.Scene {  private world!: World;
       alive.add(unit.id);
       const x = unit.prevX + (unit.x - unit.prevX) * this.timestep.alpha;
       const facing: 1 | -1 = unit.side === 'player' ? 1 : -1;
-      const wantSprite = shouldUseSprite(pref);
+      // M15b: a type whose walk strip is missing must use the skeleton, not
+      // the sprite branch — the sprite branch would create nothing and the
+      // unit would be invisible. Availability is a texture lookup, cheap
+      // enough to evaluate per unit per frame; resolveRepresentation is the
+      // pure rule (tested in switch.test.ts).
+      const spriteAvailable = this.textures.exists(stripKey(unit.typeId, 'walk'));
+      const wantSprite = resolveRepresentation(pref, spriteAvailable) === 'sprite';
 
       if (wantSprite) {
         // Drop the skeleton if the unit was previously a skeleton (only when
@@ -868,6 +867,15 @@ export class BattleScene extends Phaser.Scene {  private world!: World;
           if (created) {
             sprite = created;
             this.sprites.set(unit.id, sprite);
+          } else {
+            // Unreachable once wantSprite accounts for availability, but kept
+            // as a safety net: never leave a unit with no representation.
+            const stickman = createStickman(this, unit.typeId);
+            this.stickmen.set(unit.id, stickman);
+            stickman.container.setPosition(x, this.groundY - stickmanHipHeight(unit.typeId));
+            stickman.setFacing(facing);
+            stickman.apply(unit.state, this.phaseOf(unit));
+            continue;
           }
         }
         if (sprite) {
@@ -947,8 +955,8 @@ export class BattleScene extends Phaser.Scene {  private world!: World;
     this.tweens.add({
       targets: obj,
       alpha: 0,
-      y: obj.y + 6,
-      duration: 400,
+      y: obj.y + GHOST_SINK_PX,
+      duration: GHOST_LIFETIME_MS,
       ease: 'Quad.easeOut',
       onComplete: () => sprite.destroy(),
     });
@@ -967,11 +975,15 @@ export class BattleScene extends Phaser.Scene {  private world!: World;
    * `attackPhase`. For every other state it is time in state modulo the cycle.
    */
   private phaseOf(unit: Unit): number {
-    if (unit.state === 'attack') {
-      const t = UNIT_TICKS[unit.typeId];
-      return attackPhase(unit.windupTicksLeft, unit.cooldownTicksLeft, t.windup, t.attackCooldown);
-    }
-    const cycle = STATE_CYCLE_TICKS[unit.state] ?? 30;
-    return ((this.world.tick - unit.stateEnteredTick) % cycle) / cycle;
+    // M15b: the rule lives in state-phase.ts (pure, tested) — including which
+    // states hold a static frame. `stunned` holds frame 0 there; it used to
+    // cycle the walk strip here, which made stunned units march in place.
+    const t = UNIT_TICKS[unit.typeId];
+    return statePhase(unit.state, this.world.tick - unit.stateEnteredTick, {
+      windupTicksLeft: unit.windupTicksLeft,
+      cooldownTicksLeft: unit.cooldownTicksLeft,
+      windupTicks: t.windup,
+      cooldownTicks: t.attackCooldown,
+    });
   }
 }

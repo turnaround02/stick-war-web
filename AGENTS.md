@@ -109,6 +109,31 @@ npm run lint     # ESLint（含 sim 边界检查）
 - [x] **M14 像素精灵管线 step-1**（**974 tests**；flood-fill 抠图 tol=16、idle/stunned 精灵替换、菜单「形象」开关、`renderer` 存档字段；step-2 全帧动画另立任务）
 - [x] **M14b 冻结 bug 热修**（**974 tests**；`menuConfirmOpen`/`downPointers` 跨对局泄漏 → 「菜单→确认→重开」后对局永久冻结；audio manager 改每对局新建 → SHUTDOWN destroy 后音效永久锁死）
 - [x] **M15 全帧动画 step-2**（**978 tests**；6 兵种 walk + 5 兵种 attack 条带、峰谷切帧管线、攻击接触帧钉伤害 tick、死亡精灵化、switch 契约简化为纯看偏好）
+- [x] **M15b 出厂资产修复 + 治理收尾**（**1004 tests**；条带行跨度 bug 修复、出厂 PNG 像素门禁、帧数单一真相、缺失资产回落兑现、stunned 静止、源图迁 Release、M14 死管线清理、README/spec 补齐）
+
+## M15b 已交付（出厂资产修复 + 治理收尾）
+
+**用户验收 M15 时发现「精灵全是横杠、认不出单位」——AGENTS.md 的 M15 记录却写着「帧间一致性远超预期」。实测根因不是 AI 源图（源图 6 帧完美）、不是抠图（剪影完整）、不是切帧（6 峰谷底切割正确）、不是取连通块（每帧 ~27,700px 人形），而是最后一步拼条：`Buffer.concat(strips)` 把 6 个 163×305 帧缓冲竖向堆叠，却按 978×305 横向条带声明 raw buffer，行跨度错 6 倍 → 6×6 网格乱码。** 这是本项目「没有钉住产物的断言，过程描述再自信也不可信」的第三次同族教训（前两次：M4b 扫描表、M6.4 空操作）。
+
+- **修复**：`src/render/stickman/strip-layout.ts`（新）— `assembleStrip` 按**行交错**拼横条，**用 Uint8Array 不用 Buffer**（它被浏览器代码 import，Buffer 在浏览器不存在；tsconfig 无 node 类型正是靠这层保护抓住了这个错）。`scripts/make-sheets.ts` 改用它，11 张条带全部重新生成。
+- **出厂像素门禁**：`strip-assets.test.ts`（新）— 直接对 `public/sprites-sheets/` 的出厂 PNG 做判定：每帧最大 4-连通块占该帧不透明像素比 ≥0.6（实测健康 0.884–1.000、乱码 0.176–0.498）。文件清单由 `data/units.ts` 推导（walk 全兵种 + attack 战斗兵种 = 11 张），不手写。**曾误加「直立度 ≥70% 高」断言——实测发现它无判别力（前倾攻击帧合法地只有 33% 高，而乱码碎片能到 50%），已删；只有连通比有判别力。**
+- **帧数单一真相**：`FRAMES_PER_STRIP=6` 收敛到 `strip-layout.ts`，管线 / `anim.ts` / `BootScene` 三处 import（原三份副本靠注释约束）。
+- **缺失资产回落兑现**：M14 承诺「贴图缺失回落骨骼」但实现是**单位隐形**（骨架先销毁、精灵后建失败则跳过绘制）。抽 `resolveRepresentation(pref, spriteAvailable)` 纯函数（switch.ts，可断言），缺 walk 条带的类型直接走骨架分支。
+- **状态相位抽纯**：`state-phase.ts`（新）— `stunned` 固定帧 0（原在 30-tick 循环里原地踏步，读起来像「还在正常行动」）、`idle` 保留 60-tick 呼吸循环；`sprite.ts` 注释改为与行为一致。
+- **常量收敛**：`fx/index.ts` 重力改用 `SHARD_GRAVITY`（原硬编码 0.0016）；死亡动画 400ms/6px 收敛为 `ghost.ts` 的 `GHOST_LIFETIME_MS`/`GHOST_SINK_PX` 双渲染器共用。
+- **源图出库**：`docs/samples/` 18 张 1024² AI 源图（13.4MB）迁出 git → **source-art-v1 Release**（https://github.com/turnaround02/stick-war-web/releases/tag/source-art-v1），`.gitignore` 加 `docs/samples/`。库内只留 `public/sprites-sheets/` 派生产物（~160KB）。重生成：解压源图到 `docs/samples/` → `npm run sheets`。
+- **死管线/死代码清理**：M14 单帧管线 `scripts/make-sprites.ts` + `public/sprites/`（M15 后已无任何运行时加载者）删除；`stripNameFor` 零调用死导出删除；`package.json` 的 `sprites` 脚本删除。
+- **ESLint 补忽略**：`.tmp/`、`.tmp-shot/` 加入 ignores（ESLint 不读 .gitignore，探针脚本曾让 `npm run lint` 报 2 错）。`.gitignore` 补 `.tmp-shot/`、`.memories/`。
+- **文档补齐**：README 全面重写（测试数 905→1004、「零美术资源」改为双渲染器、管线与源图归档说明）；spec 追加 §13.10（M13–M15b 决策记录，补 M13/M14/M15 落地时未写 spec 的欠账）。
+- **测试**：978 → **1004**（+26：strip-layout 4 + strip-assets 12 + switch +4 + state-phase 6）。
+- 全量门禁：tsc 0、ESLint 0、1004 tests（68 文件）全绿。
+
+### M15b 的关键设计（容易忘的）
+
+- **「对出厂产物做判定的测试」与「对过程做判定的测试」缺一不可**。`assembleStrip` 的单测钉住根因（行交错），`strip-assets.test.ts` 钉住产物（每帧是一个人）。只有前者，下次换个环节坏掉照样漏；只有后者，定位不到根因。
+- **有判别力的不变量才配进门禁**。连通比（0.884 vs 0.498）能分开健康/乱码；bbox 高度占比（0.333 vs 0.5）、脚底距离（0 vs 0）、帧间像素数一致性（1.03）都不能。把无判别力的断言写进门禁 = 教人信任一张漏网。
+- **`Buffer` 不许进被浏览器 import 的模块**。`strip-layout.ts` 用 `Uint8Array`（Buffer 是其子类，管线侧直接传入；sharp 侧 `Buffer.from(...)` 包一层）。tsconfig 的 `types: ["vitest/globals"]`（不含 node）是**故意的保护网**，资产测试用 `/// <reference types="node" />` 局部放开，不全局加。
+- **探针目录必须同时进 .gitignore 和 ESLint ignores**——两者互不相通，只加一个都会留坑。
 
 ## M15 已交付（全帧动画 step-2）
 

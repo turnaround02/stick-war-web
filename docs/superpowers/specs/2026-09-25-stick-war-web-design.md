@@ -1415,3 +1415,23 @@ function runScenario(scenario: Scenario, seed: number, maxTicks: number): Scenar
 | Q12 | i18n 最终清单 | `LOCALES` + `setLocale`；修 `label0` 缓存；补 `level.endless.name`；加 `ui.wave` / `result.best`；**加测试**覆盖所有 `LEVELS` 关卡 id 的 `level.*.name` 键存在 + locale 切换测试 |
 
 > 确定性注意：本批次改动全部落在 `render/`、`i18n/`、`input/` 与 localStorage，**不触碰 `src/sim/`**，故无 `hashWorld` 风险。音效（M5c）若走渲染层差分同样不入 sim。
+
+### 13.10 M13–M15b 决策记录（渲染层演进，2026-11 补记）
+
+> 本节为事后补记：M13/M14/M15 落地时未写 spec（2026-11-24 项目分析发现），M15b 修复时一并补齐。全程零 `src/sim/`、`src/data/` 改动——47 个提交未触碰模拟核心，关卡 1 指纹与各关卡锚点逐字节不变，是 §3.1 架构铁律最硬的一次验证。
+
+| Q | 主题 | 决定 |
+|---|---|---|
+| M13 | 视觉打磨 | 黄昏视差背景（`render/backdrop/`）+ 战斗粒子（`render/fx/`）+ HUD 皮肤。全部渲染层，零 sim 改动 |
+| M13b | 底栏窄视口 | 底部 9 键改**挤压阶梯**（≥1068 单行全尺寸 / ≥720 单行压缩+两行标签 / <720 双行堆叠），栏高与点击守卫从 `bottomBarLayout` 单一推导。桌面布局指纹冻结 |
+| M14 | 美术方案修订 | **Q4「纯程序化绘制」修订为「AI 生成像素精灵 + 程序化骨骼」双渲染器**。风格 B（现代 HD 像素，暖橙轮缘光呼应 M13 黄昏）；step-1 仅替换 idle/stunned，菜单加「形象」开关，`SaveData.renderer` 存档字段（`SAVE_VERSION` 不升，宽容合并） |
+| M14b | 场景生命周期 | 「HUD 菜单→确认→重开」永久冻结 + 重开后音效锁死。根因：**字段初始化器 ≠ 每对局状态**，Phaser 场景实例跨 restart 复用，`create()` 才是构造函数。`menuConfirmOpen`/`downPointers` 在 `create()` 重置，`audio` 改每对局新建 |
+| M15 | 全帧动画 step-2 | 6 兵种 walk + 5 兵种 attack 条带（6 帧，整除 24-tick move 周期）。精灵覆盖全部状态，`shouldUseSprite` 契约简化为纯偏好；攻击接触帧复用 `poses.attackPhase`（CONTACT_PHASE=0.5 → 帧 3 = 伤害 tick），双渲染器共享同一契约；死亡走精灵幽灵（末帧淡出下沉），不做风格断裂 |
+| M15b | **出厂资产像素门禁** | M15 出厂的 11 张条带实为乱码（用户报告「全是横杠」）。根因：`Buffer.concat(frames)` 把帧**竖向堆叠**却按横向条带声明 raw buffer，行跨度错 6 倍。修复：`assembleStrip` 按行交错（`strip-layout.ts`，Uint8Array 环境无关）；新增 `strip-assets.test.ts` **直接对出厂 PNG 做像素判定**（每帧最大连通块占比 ≥0.6，实测健康 0.884–1.000 / 乱码 0.176–0.498）。文件清单由 `data/units.ts` 推导 |
+| M15b | 帧数单一真相 | `FRAMES_PER_STRIP` 收敛到 `strip-layout.ts`，管线 / `anim.ts` / `BootScene` 三处 import，消灭三份副本 |
+| M15b | 缺失资产回落兑现 | M14 承诺「贴图缺失回落骨骼」但实现是单位隐形。抽 `resolveRepresentation(pref, spriteAvailable)` 纯函数（可断言），缺 walk 条带的类型走骨架分支 |
+| M15b | 状态相位抽纯 | `statePhase`（`state-phase.ts`）：`stunned` 固定帧 0（不再原地踏步）、`idle` 保留 60-tick 呼吸循环。注释与行为对齐 |
+| M15b | 源图出库 | `docs/samples/`（18 张 1024² AI 源图，13.4MB）迁出 git，归档到 **source-art-v1 Release**；库内只留 `public/sprites-sheets/` 派生产物（~160KB）。重生成流程见 README |
+| M15b | 死资产清理 | M14 单帧管线 `make-sprites.ts` + `public/sprites/`（已无人加载）删除；`stripNameFor` 死导出删除；ESLint 补 `.tmp/`、`.tmp-shot/` 忽略（探针目录不再破坏 `npm run lint`） |
+
+> **M15 的教训（第三次同族）**：注释与文档说「帧间一致性远超预期」「游戏永不出现空白单位」，而出厂资产是乱码、缺失资产时单位隐形。**只有直接对出厂产物做判定的测试才说了算**——M4b 的「扫描表说谎」、M6.4 的「改动是空操作」、M15 的「资产是乱码」是同一个坑：没有钉住产物的断言，任何自信的过程描述都不可信。

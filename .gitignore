@@ -15,3 +15,9 @@ coverage/
 .superpowers/
 
 .tmp/
+.tmp-shot/
+.memories/
+
+# M15b: AI source art lives in the source-art-v1 GitHub Release, not the tree.
+# Unzip it here to regenerate the runtime strips with `npm run sheets`.
+docs/samples/

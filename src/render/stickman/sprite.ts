@@ -23,11 +23,6 @@ import type { UnitState } from '../../sim/types';
 import { frameIndexFor, attackFrameIndex } from './anim';
 import { UNIT_TICKS } from '../../data/unitTicks';
 
-/** Which strip an anim state plays. Gather reuses the walk cycle. */
-export function stripNameFor(state: UnitState): 'walk' | 'attack' {
-  return state === 'attack' ? 'attack' : 'walk';
-}
-
 /** The texture key for a type's strip. */
 export function stripKey(typeId: UnitTypeId, anim: 'walk' | 'attack'): string {
   return `strip-${typeId}-${anim}`;
@@ -103,9 +98,10 @@ export function createSpriteStickman(
         return;
       }
       sprite.setTexture(walkKey);
-      // Idle/stunned hold the rest frame (phase 0); move/gather cycle the
-      // walk strip. Gather has no strip of its own — the miner carries the
-      // pickaxe in the walk frames by design (Q2).
+      // Move/gather cycle the walk strip; idle cycles slowly (a breathing
+      // sway). `stunned` holds frame 0 — statePhase returns 0 for it, so a
+      // stunned unit does NOT march in place (M15b). Gather has no strip of
+      // its own: the miner carries the pickaxe in the walk frames by design.
       sprite.setFrame(String(frameIndexFor(phase)));
     },
     setFacing(dir: 1 | -1) {

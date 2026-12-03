@@ -2,8 +2,11 @@ import Phaser from 'phaser';
 import { createStickman, stickmanHipHeight, type Stickman } from './stickman/skeleton';
 import type { UnitTypeId } from '../data/units';
 
-/** How long the death animation plays, in ms. */
-const GHOST_LIFETIME_MS = 400;
+/** How long the death animation plays, in ms. Shared by the sprite twin. */
+export const GHOST_LIFETIME_MS = 400;
+
+/** How far the ghost sinks while fading, in px. Shared by the sprite twin. */
+export const GHOST_SINK_PX = 6;
 
 /**
  * A death animation that lives entirely in the render layer.
@@ -33,7 +36,7 @@ export function spawnGhost(
   scene.tweens.add({
     targets: stickman.container,
     alpha: 0,
-    y: stickman.container.y + 6,
+    y: stickman.container.y + GHOST_SINK_PX,
     duration: GHOST_LIFETIME_MS,
     ease: 'Quad.easeOut',
     onComplete: () => stickman.destroy(),

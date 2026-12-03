@@ -20,9 +20,16 @@
  */
 
 import { attackPhase, CONTACT_PHASE } from './poses';
+import { FRAMES_PER_STRIP } from './strip-layout';
 
-/** Frames per strip (both walk and attack sheets are generated with 6). */
-export const FRAMES_PER_STRIP = 6;
+/**
+ * Frames per strip (both walk and attack sheets are generated with 6).
+ *
+ * M15b: the count lives in strip-layout.ts — the single source the offline
+ * pipeline, the runtime frame math and BootScene's cutter all import. It used
+ * to be written out three times, with only a comment promising they matched.
+ */
+export { FRAMES_PER_STRIP };
 
 /** The frame the attack's CONTACT_PHASE (0.5) maps onto. */
 export const ATTACK_CONTACT_FRAME = 3;
