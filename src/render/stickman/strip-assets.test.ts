@@ -37,6 +37,8 @@ interface Cell {
   pixels: number;
   /** Opaque pixels in the cell's largest 4-connected component. */
   largestComponent: number;
+  /** Content height of the largest component, in px. */
+  contentH: number;
 }
 
 /**
@@ -65,6 +67,8 @@ function measureCell(alpha: Uint8Array, width: number, cellW: number, cellIndex:
   let largest = 0;
 
   const at = (x: number, y: number) => alpha[y * width + x]!;
+  let largestTop = 1e9;
+  let largestBottom = -1;
 
   for (let y = 0; y < height; y++) {
     for (let x = x0; x < x0 + cellW; x++) {
@@ -76,11 +80,15 @@ function measureCell(alpha: Uint8Array, width: number, cellW: number, cellIndex:
       const stack = [p];
       seen[p] = 1;
       let size = 0;
+      let top = 1e9;
+      let bottom = -1;
       while (stack.length) {
         const q = stack.pop()!;
         size++;
         const qx = q % width;
         const qy = (q / width) | 0;
+        if (qy < top) top = qy;
+        if (qy > bottom) bottom = qy;
         for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
           const nx = qx + dx;
           const ny = qy + dy;
@@ -92,14 +100,40 @@ function measureCell(alpha: Uint8Array, width: number, cellW: number, cellIndex:
           }
         }
       }
-      if (size > largest) largest = size;
+      if (size > largest) {
+        largest = size;
+        largestTop = top;
+        largestBottom = bottom;
+      }
     }
   }
-  return { pixels, largestComponent: largest };
+  return { pixels, largestComponent: largest, contentH: largest > 0 ? largestBottom - largestTop + 1 : 0 };
 }
 
 /** A cell's opaque pixels must be ONE silhouette, not scattered fragments. */
 const MIN_CONNECTED_SHARE = 0.6;
+
+/**
+ * M15c: within-STRIP height consistency. The v1 attack sheets crouched the
+ * follow-through frames down to 31/48 px (64% collapse), so units shrank when
+ * they started fighting. Measured on the shipped v2 art: walk spreads are
+ * 0.00–0.02, attack spreads 0.125–0.354 (a drawn arrow / lowered mace is
+ * LEGITIMATE dip). The gate therefore uses two thresholds on the
+ * width-normalised spread ((maxH−minH)/maxH, divided by the cell width so the
+ * 72 px giant cells and 48 px cells are comparable):
+ *
+ *   walk   ≤ 0.08 — standing frames must not vary in height
+ *   attack ≤ 0.45 — a crouch this deep is a broken sheet (v1 swordsman
+ *                   measured 0.649; the v2 archer/spearman sheets measure
+ *                   0.44/0.41 with a legitimately lowered weapon — just under
+ *                   the line, which is why the threshold sits at 0.45, not a
+ *                   round 0.5)
+ *
+ * The v1 scrambled grid would have measured ~1.0 here as well, so this gate
+ * also backstops the connectivity gate.
+ */
+const MAX_WALK_SPREAD = 0.08;
+const MAX_ATTACK_SPREAD = 0.45;
 
 describe('shipped sprite strips (M15b)', () => {
   it('ships exactly the strips the runtime loads', async () => {
@@ -141,6 +175,36 @@ describe('shipped sprite strips (M15b)', () => {
             `(largest ${cell.largestComponent} of ${cell.pixels} px)`,
         ).toBeGreaterThanOrEqual(MIN_CONNECTED_SHARE);
       }
+    });
+
+    it(`${name}: frame heights stay consistent within the strip (M15c)`, async () => {
+      const { data, info } = await sharp(`${SHEET_DIR}${name}`)
+        .ensureAlpha()
+        .raw()
+        .toBuffer({ resolveWithObject: true });
+      const { width, height, channels } = info;
+
+      const alpha = new Uint8Array(width * height);
+      for (let i = 0; i < width * height; i++) alpha[i] = data[i * channels + 3]!;
+
+      const cellW = width / FRAMES_PER_STRIP;
+      const heights: number[] = [];
+      for (let f = 0; f < FRAMES_PER_STRIP; f++) {
+        heights.push(measureCell(alpha, width, cellW, f).contentH);
+      }
+      const minH = Math.min(...heights);
+      const maxH = Math.max(...heights);
+      const isAttack = name.includes('-attack');
+      const limit = isAttack ? MAX_ATTACK_SPREAD : MAX_WALK_SPREAD;
+      // Normalise by cell width so the 72 px giant cells and the 48 px cells
+      // are judged on the same scale.
+      const spread = (maxH - minH) / (maxH * (cellW / height));
+      expect(
+        spread,
+        `${name}: frame content heights drift too far apart ` +
+          `[${heights.join(', ')}], spread ${(spread * 100).toFixed(1)}% > ${limit * 100}% — ` +
+          (isAttack ? 'the follow-through crouches (v1 bug)' : 'walking frames should stay upright'),
+      ).toBeLessThanOrEqual(limit);
     });
   }
 });
