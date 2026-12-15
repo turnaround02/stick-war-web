@@ -188,9 +188,21 @@ describe('shipped sprite strips (M15b)', () => {
       for (let i = 0; i < width * height; i++) alpha[i] = data[i * channels + 3]!;
 
       const cellW = width / FRAMES_PER_STRIP;
+      // M15d: use the full-frame alpha bbox (includes weapon tips that may be
+      // disconnected from the body) — matches what frameMetrics computes at
+      // runtime, so the gate and the runtime agree on "frame height".
       const heights: number[] = [];
       for (let f = 0; f < FRAMES_PER_STRIP; f++) {
-        heights.push(measureCell(alpha, width, cellW, f).contentH);
+        let minY = height, maxY = -1;
+        for (let y = 0; y < height; y++) {
+          for (let x = f * cellW; x < (f + 1) * cellW; x++) {
+            if (alpha[y * width + x]! > 0) {
+              if (y < minY) minY = y;
+              if (y > maxY) maxY = y;
+            }
+          }
+        }
+        heights.push(maxY >= 0 ? maxY - minY + 1 : 0);
       }
       const minH = Math.min(...heights);
       const maxH = Math.max(...heights);
