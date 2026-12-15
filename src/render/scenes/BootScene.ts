@@ -2,6 +2,9 @@ import Phaser from 'phaser';
 import type { UnitTypeId } from '../../data/units';
 import { stripKey } from '../stickman/sprite';
 import { FRAMES_PER_STRIP } from '../stickman/strip-layout';
+import { frameMetrics, type FrameMetrics } from '../stickman/strip-metrics';
+
+export const STRIP_METRICS_KEY = 'sprite-strip-metrics';
 
 /** The unit types that have sprite assets (all 6 trainable types). */
 const SPRITE_TYPES: readonly UnitTypeId[] = [
@@ -44,11 +47,19 @@ export class BootScene extends Phaser.Scene {
     // width is strip.width / FRAMES, so split the loaded image into frames
     // here — texture.add is the same cut the spritesheet parser would do.
     for (const typeId of SPRITE_TYPES) {
-      this.registerStrip(stripKey(typeId, 'walk'), FRAMES_PER_STRIP);
+      const key = stripKey(typeId, 'walk');
+      this.registerStrip(key, FRAMES_PER_STRIP);
+      this.registerMetrics(key, FRAMES_PER_STRIP);
     }
     for (const typeId of ATTACK_TYPES) {
-      this.registerStrip(stripKey(typeId, 'attack'), FRAMES_PER_STRIP);
+      const key = stripKey(typeId, 'attack');
+      this.registerStrip(key, FRAMES_PER_STRIP);
+      this.registerMetrics(key, FRAMES_PER_STRIP);
     }
+    // Expose the metrics on window for browser-side debugging / verification.
+    // This is a no-op in production (the value is read-only and small).
+    (window as Window & { __spriteMetrics?: Record<string, FrameMetrics> }).__spriteMetrics =
+      this.registry.get(STRIP_METRICS_KEY) as Record<string, FrameMetrics>;
     this.scene.start('Menu');
   }
 
@@ -65,5 +76,28 @@ export class BootScene extends Phaser.Scene {
       const name = String(i);
       if (!tex.has(name)) tex.add(name, 0, i * fw, 0, fw, fh);
     }
+  }
+
+  /** M15d: measure per-frame content heights so short attack frames scale up. */
+  private registerMetrics(key: string, frames: number): void {
+    if (!this.textures.exists(key)) return;
+    const texture = this.textures.get(key);
+    const source = texture.source[0];
+    if (!source) return;
+    const image = source.image as HTMLImageElement | HTMLCanvasElement | null;
+    if (!image) return;
+    const width = source.width, height = source.height;
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext('2d')!;
+    ctx.drawImage(image, 0, 0, width, height);
+    const { data } = ctx.getImageData(0, 0, width, height);
+    const alpha = new Uint8Array(width * height);
+    for (let i = 0; i < alpha.length; i++) alpha[i] = data[i * 4 + 3]!;
+    const metrics = frameMetrics(width, height, alpha, frames);
+    const registry = (this.registry.get(STRIP_METRICS_KEY) as Record<string, FrameMetrics>) ?? {};
+    registry[key] = metrics;
+    this.registry.set(STRIP_METRICS_KEY, registry);
   }
 }

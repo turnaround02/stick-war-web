@@ -22,6 +22,8 @@ import type { UnitTypeId } from '../../data/units';
 import type { UnitState } from '../../sim/types';
 import { frameIndexFor, attackFrameIndex } from './anim';
 import { UNIT_TICKS } from '../../data/unitTicks';
+import { STRIP_METRICS_KEY } from '../scenes/BootScene';
+import type { FrameMetrics } from './strip-metrics';
 
 /** The texture key for a type's strip. */
 export function stripKey(typeId: UnitTypeId, anim: 'walk' | 'attack'): string {
@@ -84,6 +86,12 @@ export function createSpriteStickman(
   // created during update(), so both land above the ground line and below
   // the selection marker (depth 6) and particles (depth 8).
   const sprite = scene.add.sprite(0, groundY, walkKey).setOrigin(0.5, 1); // anchor at feet
+  const metricsOf = (): Record<string, FrameMetrics> => (scene.registry.get(STRIP_METRICS_KEY) as Record<string, FrameMetrics>) ?? {};
+  const applyMetrics = (key: string, frameIndex: number): void => {
+    const m = metricsOf()[key];
+    const s = m?.scales[frameIndex] ?? 1;
+    sprite.setScale(s, s);
+  };
 
   return {
     obj: sprite,
@@ -92,9 +100,12 @@ export function createSpriteStickman(
         sprite.setTexture(attackKey);
         // The strike frame is pinned to the damage tick: windupTicksLeft === 0
         // means combatSystem is applying the blow on THIS tick.
-        sprite.setFrame(
-          String(attackFrameIndex(ticks.windupTicksLeft, ticks.cooldownTicksLeft, t.windup, t.attackCooldown)),
-        );
+        const frameIndex = attackFrameIndex(ticks.windupTicksLeft, ticks.cooldownTicksLeft, t.windup, t.attackCooldown);
+        sprite.setFrame(String(frameIndex));
+        // M15d: attack frames may draw the character shorter than the walk
+        // strip (raised weapon / follow-through). Scale each frame up so the
+        // on-screen character height stays the same as the walking strip.
+        applyMetrics(attackKey, frameIndex);
         return;
       }
       sprite.setTexture(walkKey);
@@ -102,7 +113,9 @@ export function createSpriteStickman(
       // sway). `stunned` holds frame 0 — statePhase returns 0 for it, so a
       // stunned unit does NOT march in place (M15b). Gather has no strip of
       // its own: the miner carries the pickaxe in the walk frames by design.
-      sprite.setFrame(String(frameIndexFor(phase)));
+      const frameIndex = frameIndexFor(phase);
+      sprite.setFrame(String(frameIndex));
+      applyMetrics(walkKey, frameIndex);
     },
     setFacing(dir: 1 | -1) {
       // The art faces right by default; flip horizontally for left.
